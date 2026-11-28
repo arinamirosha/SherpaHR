@@ -18,18 +18,35 @@ final class Database
         return $db;
     }
 
+    /** @param list<scalar> $params */
+    public static function one(PDO $db, string $sql, array $params = []): array|false
+    {
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetch();
+    }
+
+    /** @param list<scalar> $params @return list<array<string, mixed>> */
+    public static function all(PDO $db, string $sql, array $params = []): array
+    {
+        $stmt = $db->prepare($sql);
+        $stmt->execute($params);
+        return $stmt->fetchAll();
+    }
+
     private static function initialize(PDO $db): void
     {
         // Lock before checking: two first requests must not create two datasets.
         $db->exec('BEGIN IMMEDIATE');
         try {
             $db->exec('CREATE TABLE IF NOT EXISTS metadata (key TEXT PRIMARY KEY, value TEXT NOT NULL)');
-            if ($db->query("SELECT value FROM metadata WHERE key = 'schema_version'")->fetchColumn()) {
-                $db->exec('COMMIT');
-                return;
+            $version = $db->query("SELECT value FROM metadata WHERE key = 'schema_version'")->fetchColumn();
+            if ($version === false) {
+                $db->exec(file_get_contents(__DIR__ . '/../schema.sql'));
+                self::seed($db);
+            } else {
+                self::migrate($db, (int) $version);
             }
-            $db->exec(file_get_contents(__DIR__ . '/../schema.sql'));
-            self::seed($db);
             $db->exec('COMMIT');
         } catch (Throwable $error) {
             $db->exec('ROLLBACK');
@@ -88,7 +105,25 @@ final class Database
             $comment->execute($row);
         }
         $meta = $db->prepare('INSERT INTO metadata VALUES (?, ?)');
-        $meta->execute(['schema_version', '1']);
+        $meta->execute(['schema_version', '2']);
         $meta->execute(['seeded_at', $stamp('+0 seconds')]);
+    }
+
+    private static function migrate(PDO $db, int $version): void
+    {
+        if ($version < 2) {
+            $db->exec('CREATE TABLE IF NOT EXISTS activity_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                project_id INTEGER NOT NULL REFERENCES projects(id),
+                task_id INTEGER NOT NULL REFERENCES tasks(id),
+                actor_user_id INTEGER NOT NULL REFERENCES users(id),
+                kind TEXT NOT NULL,
+                summary TEXT NOT NULL,
+                created_at TEXT NOT NULL
+            )');
+            $db->exec('CREATE INDEX IF NOT EXISTS activity_events_created ON activity_events(created_at)');
+            $db->exec('CREATE INDEX IF NOT EXISTS activity_events_project ON activity_events(project_id)');
+            $db->prepare("UPDATE metadata SET value = '2' WHERE key = 'schema_version'")->execute();
+        }
     }
 }

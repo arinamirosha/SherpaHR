@@ -9,9 +9,12 @@
 </header>
 <div class="shell">
   <nav class="sidebar" aria-label="Проекты">
+    <button type="button" class="project-link attention-link" [class.selected]="screen() === 'briefing'" [attr.aria-current]="screen() === 'briefing' ? 'page' : null" (click)="selectBriefing()">
+      <span class="project-icon">◎</span><span>На внимание<small>Сводка по вашим проектам</small></span>
+    </button>
     <div class="nav-heading">Ваши проекты <span>{{projects().length}}</span></div>
     @for (p of projects(); track p.id) {
-      <button class="project-link" [class.selected]="project()?.id === p.id" [attr.aria-current]="project()?.id === p.id ? 'page' : null" (click)="selectProject(p)">
+      <button class="project-link" [class.selected]="screen() === 'project' && project()?.id === p.id" [attr.aria-current]="screen() === 'project' && project()?.id === p.id ? 'page' : null" (click)="selectProject(p)">
         <span class="project-icon">{{p.archived ? '▤' : '▧'}}</span><span>{{p.name}}<small>{{p.archived ? 'Архив' : taskCount(p.task_count)}}</small></span>
       </button>
     }
@@ -20,7 +23,78 @@
   <main>
     @if (error()) { <div role="alert" class="alert error">{{error()}}</div> }
     @if (notice()) { <div role="status" class="alert success">{{notice()}}</div> }
-    @if (project(); as p) {
+    @if (screen() === 'briefing') {
+      <div class="breadcrumb">На внимание</div>
+      <div class="page-heading"><h1>Сводка для руководителя</h1></div>
+      <section class="task-section" aria-label="Сводка для руководителя">
+        <div class="toolbar">
+          <h2>На внимание</h2>
+          <div class="filters briefing-filters">
+            <select aria-label="Период" [(ngModel)]="briefingPeriod" (ngModelChange)="applyBriefingFilters()">
+              <option value="24h">24 часа</option><option value="3d">3 дня</option><option value="7d">7 дней</option>
+            </select>
+            <label class="briefing-check"><input type="checkbox" [(ngModel)]="hideArchived" (ngModelChange)="applyBriefingFilters()"> Скрыть архив</label>
+          </div>
+        </div>
+        @if (briefingLoading()) { <div class="empty" role="status">Загружаем сводку…</div> }
+        @else if (briefing(); as b) {
+          @if (b.pinned.length) {
+            <div class="briefing-block">
+              <h3 class="briefing-block-title">Закреплено <span>{{b.pinned.length}}</span></h3>
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Тип</th><th>Проект и задача</th><th>Сводка</th><th>Время</th></tr></thead>
+                  <tbody>
+                    @for (item of b.pinned; track item.kind + '-' + item.task_id) {
+                      @let summary = briefingSummaryParts(item.summary, item.kind);
+                      <tr class="briefing-row" tabindex="0" (click)="openFromBriefing(item)" (keydown.enter)="openFromBriefing(item)">
+                        <td><span class="badge" [class]="'badge ' + item.kind">{{briefingKindLabel(item.kind)}}</span></td>
+                        <td class="briefing-target">
+                          <span class="briefing-target-project muted">{{item.project_name}}@if (item.project_archived) { <span class="badge briefing-archive">Архив</span> }</span>
+                          <span class="briefing-target-task"><span class="task-number">#{{item.task_id}}</span> {{item.task_title}}</span>
+                        </td>
+                        <td class="briefing-summary muted">{{summary.prefix}}@if (summary.emphasis) { <strong>{{summary.emphasis}}</strong> }</td>
+                        <td>{{item.occurred_at | date:'dd.MM.yyyy HH:mm':'UTC'}}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          }
+          <div class="briefing-block">
+            <h3 class="briefing-block-title">События <span>{{b.events.length}}</span></h3>
+            @if (b.events.length) {
+              <div class="table-scroll">
+                <table>
+                  <thead><tr><th>Тип</th><th>Проект и задача</th><th>Сводка</th><th>Время</th></tr></thead>
+                  <tbody>
+                    @for (item of b.events; track item.id) {
+                      @let summary = briefingSummaryParts(item.summary, item.kind);
+                      <tr class="briefing-row" tabindex="0" (click)="openFromBriefing(item)" (keydown.enter)="openFromBriefing(item)">
+                        <td><span class="badge" [class]="'badge ' + item.kind">{{briefingKindLabel(item.kind)}}</span></td>
+                        <td class="briefing-target">
+                          <span class="briefing-target-project muted">{{item.project_name}}@if (item.project_archived) { <span class="badge briefing-archive">Архив</span> }</span>
+                          <span class="briefing-target-task"><span class="task-number">#{{item.task_id}}</span> {{item.task_title}}</span>
+                        </td>
+                        <td class="briefing-summary muted">{{summary.prefix}}@if (summary.emphasis) { <strong>{{summary.emphasis}}</strong> }</td>
+                        <td>{{item.occurred_at | date:'dd.MM.yyyy HH:mm':'UTC'}}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+              <div class="briefing-pager">
+                <button type="button" [disabled]="b.page <= 1 || briefingLoading()" (click)="briefingPrevPage()">Назад</button>
+                <span>Стр. {{b.page}}</span>
+                <button type="button" [disabled]="!b.has_more || briefingLoading()" (click)="briefingNextPage()">Далее</button>
+              </div>
+            } @else { <div class="empty">За выбранный период событий нет.</div> }
+          </div>
+        }
+      </section>
+      <p class="footnote">Время в UTC. Закреплённые задачи не зависят от периода ленты.</p>
+    } @else if (project(); as p) {
       <div class="breadcrumb">Проекты <span>/</span> {{p.archived ? 'Архив' : 'Рабочее пространство'}}</div>
       <div class="page-heading"><div><h1>{{p.name}}</h1><p>{{p.description}}</p></div>
         @if (!p.archived) { <button class="primary" (click)="createTask()" [disabled]="loading() || saving()">＋ Новая задача</button> }

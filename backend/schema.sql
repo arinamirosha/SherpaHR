@@ -21,3 +21,14 @@ CREATE TABLE comments (
 );
 CREATE INDEX tasks_project ON tasks(project_id);
 CREATE INDEX comments_task ON comments(task_id, id);
+CREATE TABLE activity_events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    project_id INTEGER NOT NULL REFERENCES projects(id),
+    task_id INTEGER NOT NULL REFERENCES tasks(id),
+    actor_user_id INTEGER NOT NULL REFERENCES users(id),
+    kind TEXT NOT NULL,
+    summary TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX activity_events_created ON activity_events(created_at);
+CREATE INDEX activity_events_project ON activity_events(project_id);

@@ -115,6 +115,21 @@ try {
     check(count($response['data']) === 6, 'initialization does not duplicate or reset data');
     check(request('GET', '/api/tasks/9999')[0] === 404, 'missing task returns 404');
     check(request('GET', '/api/unknown')[0] === 404, 'unknown route returns 404');
+    [$status, $response] = request('GET', '/api/briefing?period=7d&page=1&limit=20&hide_archived=1');
+    check($status === 200 && isset($response['data']['pinned'], $response['data']['events'], $response['data']['has_more']), 'briefing lists pinned and paginated events');
+    [$status, $response] = request('POST', '/api/projects/1/tasks', ['title' => 'Briefing activity probe']);
+    $probeId = $response['data']['id'];
+    [$status, $response] = request('PATCH', '/api/tasks/' . $probeId, ['title' => 'Briefing probe v2', 'status' => 'blocked', 'version' => 1]);
+    check($status === 200, 'probe task patched for activity');
+    [$status, $response] = request('GET', '/api/briefing?period=24h&page=1&limit=50&hide_archived=1');
+    $kinds = array_column($response['data']['events'], 'kind');
+    check(in_array('task_created', $kinds, true) && in_array('status_changed', $kinds, true) && in_array('task_updated', $kinds, true), 'separate status and field activity events');
+    $pinnedProjects = array_column($response['data']['pinned'], 'project_id');
+    check(!in_array(4, $pinnedProjects, true), 'hide_archived omits archived project pins');
+    [$status, $response] = request('GET', '/api/briefing?period=7d&hide_archived=0');
+    check(in_array(4, array_column($response['data']['pinned'], 'project_id'), true), 'archived pins visible when hide_archived false');
+    [$status, $response] = request('GET', '/api/briefing?period=7d', null, 2);
+    check($status === 200 && count($response['data']['pinned']) === 0, 'briefing empty for non-owner');
     echo "PASS: $count API checks\n";
 } catch (Throwable $error) {
     fwrite(STDERR, $error->getMessage() . PHP_EOL . file_get_contents($directory . '/server.log'));
