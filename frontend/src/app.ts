@@ -31,6 +31,7 @@ export class AppComponent {
   briefingPeriod: '24h' | '3d' | '7d' = '7d';
   briefingPage = 1;
   hideArchived = true;
+  hideOwn = true;
   draft = this.emptyDraft();
   private generation = 0;
   private detailGeneration = 0;
@@ -96,6 +97,7 @@ export class AppComponent {
         page: this.briefingPage,
         limit: 20,
         hide_archived: this.hideArchived,
+        hide_own: this.hideOwn,
       });
       this.briefing.set(data);
     } catch (error) {
@@ -244,29 +246,17 @@ export class AppComponent {
 
   statusLabel(status: string): string { return this.statuses.find(s => s.value === status)?.label ?? status; }
   briefingSummaryParts(summary: string, kind: string): { prefix: string; emphasis: string } {
-    if (kind === 'status_changed') {
-      const split = summary.lastIndexOf(' → ');
-      if (split !== -1) {
-        return { prefix: summary.slice(0, split + 3), emphasis: summary.slice(split + 3) };
-      }
-    }
-    if (kind === 'task_created') {
-      const start = summary.indexOf('«');
-      if (start !== -1) return { prefix: summary.slice(0, start), emphasis: summary.slice(start) };
-    }
-    if (kind === 'task_updated' && summary.startsWith('Изменено: ')) {
-      return { prefix: 'Изменено: ', emphasis: summary.slice(10) };
-    }
-    if (kind === 'comment_added') {
-      const split = summary.indexOf(': ');
-      if (split !== -1) {
-        return { prefix: summary.slice(0, split + 2), emphasis: summary.slice(split + 2) };
-      }
-    }
-    if (kind === 'blocked' || kind === 'overdue') {
-      return { prefix: '', emphasis: summary };
-    }
-    return { prefix: summary, emphasis: '' };
+    const prefixes: Record<string, string> = {
+      task_created: 'Создана задача: ',
+      status_changed: 'Статус: ',
+      task_updated: 'Изменено: ',
+      comment_added: 'Комментарий: ',
+      blocked: 'Задача ',
+      overdue: 'Просрочен ',
+    };
+    const prefix = prefixes[kind] ?? '';
+    const emphasis = summary;
+    return { prefix, emphasis };
   }
   memberCount(count: number): string {
     return this.countLabel(count, 'участник', 'участника', 'участников');

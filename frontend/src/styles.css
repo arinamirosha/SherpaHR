@@ -215,11 +215,28 @@ input:focus,select:focus,textarea:focus {
 .briefing-summary {
   max-width:340px;
 }
+.briefing-summary-stack {
+  display:flex;
+  flex-direction:column;
+  gap:2px;
+}
+.briefing-summary-actor {
+  display:block;
+  font-size:12px;
+  font-weight:400;
+  line-height:1.35;
+}
+.briefing-summary-text {
+  display:block;
+  font-size:12px;
+  line-height:1.4;
+}
 .briefing-summary strong {
   font-weight:600;
   color:#202830;
 }
-.briefing-archive {
+.briefing-archive,
+.briefing-you {
   margin-left:8px;
   vertical-align:middle;
 }

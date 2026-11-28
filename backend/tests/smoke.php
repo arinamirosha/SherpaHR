@@ -102,6 +102,18 @@ try {
     check(request('PATCH', '/api/tasks/' . $task['id'], ['title' => 'New'])[0] === 422, 'edit requires version');
     [$status, $response] = request('PATCH', '/api/tasks/' . $task['id'], ['status' => 'done', 'assignee_id' => null, 'due_at' => null, 'version' => 1]);
     check($status === 200 && $response['data']['version'] === 2 && $response['data']['due_at'] === null, 'edit fields and increment version');
+    [$status, $response] = request('POST', '/api/projects/1/tasks', ['title' => 'Unassign probe', 'assignee_id' => 2]);
+    $unassignId = $response['data']['id'];
+    request('PATCH', '/api/tasks/' . $unassignId, ['assignee_id' => null, 'version' => 1]);
+    [$status, $response] = request('GET', '/api/briefing?period=24h&hide_own=0&limit=50');
+    $fieldEvent = null;
+    foreach ($response['data']['events'] as $event) {
+        if ($event['task_id'] === $unassignId && $event['kind'] === 'task_updated') {
+            $fieldEvent = $event;
+            break;
+        }
+    }
+    check($status === 200 && $fieldEvent !== null && str_contains($fieldEvent['summary'], 'исполнитель'), 'clearing assignee records task_updated');
     check(request('PATCH', '/api/tasks/' . $task['id'], ['title' => 'Stale', 'version' => 1])[0] === 409, 'stale write does not overwrite newer data');
     [$status, $response] = request('GET', '/api/projects/2/tasks');
     check($status === 200 && array_column($response['data'], 'id') === [5, 6, 7], 'unassigned task stays in the project list');
@@ -112,7 +124,7 @@ try {
     check($response['data']['status'] === 'done' && count($response['data']['comments']) === 1, 'changes persist across requests');
     check($response['data']['comments'][0]['body'] === '<script>window.pwned=1</script>', 'comment content retained as plain data');
     [$status, $response] = request('GET', '/api/projects/1/tasks');
-    check(count($response['data']) === 6, 'initialization does not duplicate or reset data');
+    check(count($response['data']) === 7, 'initialization does not duplicate or reset data');
     check(request('GET', '/api/tasks/9999')[0] === 404, 'missing task returns 404');
     check(request('GET', '/api/unknown')[0] === 404, 'unknown route returns 404');
     [$status, $response] = request('GET', '/api/briefing?period=7d&page=1&limit=20&hide_archived=1');
@@ -121,9 +133,27 @@ try {
     $probeId = $response['data']['id'];
     [$status, $response] = request('PATCH', '/api/tasks/' . $probeId, ['title' => 'Briefing probe v2', 'status' => 'blocked', 'version' => 1]);
     check($status === 200, 'probe task patched for activity');
-    [$status, $response] = request('GET', '/api/briefing?period=24h&page=1&limit=50&hide_archived=1');
+    [$status, $response] = request('GET', '/api/briefing?period=24h&page=1&limit=50&hide_archived=1&hide_own=0');
     $kinds = array_column($response['data']['events'], 'kind');
     check(in_array('task_created', $kinds, true) && in_array('status_changed', $kinds, true) && in_array('task_updated', $kinds, true), 'separate status and field activity events');
+    $created = null;
+    foreach ($response['data']['events'] as $event) {
+        if ($event['kind'] === 'task_created' && $event['task_id'] === $probeId) {
+            $created = $event;
+            break;
+        }
+    }
+    [$status, $context] = request('GET', '/api/context');
+    $actorName = $context['data']['user']['name'] ?? '';
+    check(
+        $created !== null
+        && $actorName !== ''
+        && ($created['actor_name'] ?? '') === $actorName
+        && ($created['summary'] ?? '') === 'Briefing activity probe',
+        'event summary is emphasis text; actor_name matches current user'
+    );
+    [$status, $response] = request('GET', '/api/briefing?period=24h&hide_own=1');
+    check($status === 200 && !in_array($probeId, array_column($response['data']['events'], 'task_id'), true), 'hide_own excludes current user events');
     $pinnedProjects = array_column($response['data']['pinned'], 'project_id');
     check(!in_array(4, $pinnedProjects, true), 'hide_archived omits archived project pins');
     [$status, $response] = request('GET', '/api/briefing?period=7d&hide_archived=0');
