@@ -103,6 +103,8 @@ try {
     [$status, $response] = request('PATCH', '/api/tasks/' . $task['id'], ['status' => 'done', 'assignee_id' => null, 'due_at' => null, 'version' => 1]);
     check($status === 200 && $response['data']['version'] === 2 && $response['data']['due_at'] === null, 'edit fields and increment version');
     check(request('PATCH', '/api/tasks/' . $task['id'], ['title' => 'Stale', 'version' => 1])[0] === 409, 'stale write does not overwrite newer data');
+    [$status, $response] = request('GET', '/api/projects/2/tasks');
+    check($status === 200 && array_column($response['data'], 'id') === [5, 6, 7], 'unassigned task stays in the project list');
     check(request('POST', '/api/tasks/' . $task['id'] . '/comments', ['body' => ' '])[0] === 422, 'empty comment rejected');
     [$status, $response] = request('POST', '/api/tasks/' . $task['id'] . '/comments', ['body' => '<script>window.pwned=1</script>'], 2);
     check($status === 201 && $response['data']['author'] === 'Борис · разработчик', 'comment records acting user');
