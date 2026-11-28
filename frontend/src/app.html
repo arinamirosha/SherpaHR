@@ -12,7 +12,7 @@
     <div class="nav-heading">Ваши проекты <span>{{projects().length}}</span></div>
     @for (p of projects(); track p.id) {
       <button class="project-link" [class.selected]="project()?.id === p.id" [attr.aria-current]="project()?.id === p.id ? 'page' : null" (click)="selectProject(p)">
-        <span class="project-icon">{{p.archived ? '▤' : '▧'}}</span><span>{{p.name}}<small>{{p.archived ? 'Архив' : p.task_count + ' задач'}}</small></span>
+        <span class="project-icon">{{p.archived ? '▤' : '▧'}}</span><span>{{p.name}}<small>{{p.archived ? 'Архив' : taskCount(p.task_count)}}</small></span>
       </button>
     }
     <div class="sidebar-note">Задачи, договорённости<br>и история команды.</div>
@@ -25,7 +25,7 @@
       <div class="page-heading"><div><h1>{{p.name}}</h1><p>{{p.description}}</p></div>
         @if (!p.archived) { <button class="primary" (click)="createTask()" [disabled]="loading() || saving()">＋ Новая задача</button> }
       </div>
-      <div class="project-meta"><span>Руководитель: {{userName(p.owner_id)}}</span><span>{{p.members.length}} участника</span>@if (p.archived) { <span class="badge">Только чтение</span> }</div>
+      <div class="project-meta"><span>Руководитель: {{userName(p.owner_id)}}</span><span>{{memberCount(p.members.length)}}</span>@if (p.archived) { <span class="badge">Только чтение</span> }</div>
       <section class="task-section" aria-label="Задачи проекта">
         <div class="toolbar"><h2>Задачи <span>{{tasks().length}}</span></h2><div class="filters">
           <input aria-label="Поиск задач" placeholder="Найти задачу…" [(ngModel)]="search">
