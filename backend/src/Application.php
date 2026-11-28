@@ -75,7 +75,7 @@ final class Application
                 $stmt = $this->db->prepare('INSERT INTO tasks (project_id,title,description,status,assignee_id,due_at,updated_at) VALUES (?,?,?,?,?,?,?)');
                 $stmt->execute([$project['id'], $fields['title'], $fields['description'], $fields['status'], $fields['assignee_id'], $fields['due_at'], gmdate('Y-m-d\TH:i:s\Z')]);
                 $taskId = (int) $this->db->lastInsertId();
-                $this->recordActivity($project['id'], $taskId, 'task_created', 'Создана задача «' . $fields['title'] . '»');
+                $this->recordActivity($project['id'], $taskId, ActivityKind::TaskCreated, 'Создана задача «' . $fields['title'] . '»');
                 $this->respond($this->task($taskId), 201);
                 return;
             }
@@ -110,10 +110,10 @@ final class Application
                 }
                 $projectId = (int) $task['project_id'];
                 if ($statusChanged) {
-                    $this->recordActivity($projectId, (int) $task['id'], 'status_changed', 'Статус: ' . $this->statusLabel($task['status']) . ' → ' . $this->statusLabel($fields['status']));
+                    $this->recordActivity($projectId, (int) $task['id'], ActivityKind::StatusChanged, 'Статус: ' . $this->statusLabel($task['status']) . ' → ' . $this->statusLabel($fields['status']));
                 }
                 if ($changedLabels) {
-                    $this->recordActivity($projectId, (int) $task['id'], 'task_updated', 'Изменено: ' . implode(', ', $changedLabels));
+                    $this->recordActivity($projectId, (int) $task['id'], ActivityKind::TaskUpdated, 'Изменено: ' . implode(', ', $changedLabels));
                 }
                 $this->respond($this->task($task['id']));
                 return;
@@ -130,7 +130,7 @@ final class Application
             $commentId = (int) $this->db->lastInsertId();
             $author = Database::one($this->db, 'SELECT name FROM users WHERE id=?', [$this->userId])['name'] ?? 'Участник';
             $preview = strlen($body) > 80 ? substr($body, 0, 77) . '...' : $body;
-            $this->recordActivity((int) $task['project_id'], (int) $task['id'], 'comment_added', $author . ': ' . $preview);
+            $this->recordActivity((int) $task['project_id'], (int) $task['id'], ActivityKind::CommentAdded, $author . ': ' . $preview);
             $comment = Database::one($this->db, 'SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?', [$commentId]);
             $this->respond($comment, 201);
             return;
@@ -240,10 +240,10 @@ final class Application
         echo json_encode(['data' => $data], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
 
-    private function recordActivity(int $projectId, int $taskId, string $kind, string $summary): void
+    private function recordActivity(int $projectId, int $taskId, ActivityKind $kind, string $summary): void
     {
         $stmt = $this->db->prepare('INSERT INTO activity_events (project_id, task_id, actor_user_id, kind, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)');
-        $stmt->execute([$projectId, $taskId, $this->userId, $kind, $summary, gmdate('Y-m-d\TH:i:s\Z')]);
+        $stmt->execute([$projectId, $taskId, $this->userId, $kind->value, $summary, gmdate('Y-m-d\TH:i:s\Z')]);
     }
 
     private function statusLabel(string $status): string

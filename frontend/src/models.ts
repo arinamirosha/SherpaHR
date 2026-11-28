@@ -9,6 +9,7 @@ export interface BriefingItem {
   source: 'event' | 'snapshot';
   id?: number;
   kind: string;
+  kind_label: string;
   pinned: boolean;
   project_id: number;
   project_name: string;

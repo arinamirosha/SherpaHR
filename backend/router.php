@@ -3,6 +3,8 @@ declare(strict_types=1);
 
 $path = parse_url($_SERVER['REQUEST_URI'], PHP_URL_PATH);
 if (str_starts_with($path, '/api')) {
+    require __DIR__ . '/src/Enums/ActivityKind.php';
+    require __DIR__ . '/src/Enums/BriefingSnapshotKind.php';
     require __DIR__ . '/src/Database.php';
     require __DIR__ . '/src/Application.php';
     require __DIR__ . '/src/Briefing.php';

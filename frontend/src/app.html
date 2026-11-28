@@ -48,7 +48,7 @@
                     @for (item of b.pinned; track item.kind + '-' + item.task_id) {
                       @let summary = briefingSummaryParts(item.summary, item.kind);
                       <tr class="briefing-row" tabindex="0" (click)="openFromBriefing(item)" (keydown.enter)="openFromBriefing(item)">
-                        <td><span class="badge" [class]="'badge ' + item.kind">{{briefingKindLabel(item.kind)}}</span></td>
+                        <td><span class="badge" [class]="'badge ' + item.kind">{{item.kind_label}}</span></td>
                         <td class="briefing-target">
                           <span class="briefing-target-project muted">{{item.project_name}}@if (item.project_archived) { <span class="badge briefing-archive">Архив</span> }</span>
                           <span class="briefing-target-task"><span class="task-number">#{{item.task_id}}</span> {{item.task_title}}</span>
@@ -72,7 +72,7 @@
                     @for (item of b.events; track item.id) {
                       @let summary = briefingSummaryParts(item.summary, item.kind);
                       <tr class="briefing-row" tabindex="0" (click)="openFromBriefing(item)" (keydown.enter)="openFromBriefing(item)">
-                        <td><span class="badge" [class]="'badge ' + item.kind">{{briefingKindLabel(item.kind)}}</span></td>
+                        <td><span class="badge" [class]="'badge ' + item.kind">{{item.kind_label}}</span></td>
                         <td class="briefing-target">
                           <span class="briefing-target-project muted">{{item.project_name}}@if (item.project_archived) { <span class="badge briefing-archive">Архив</span> }</span>
                           <span class="briefing-target-task"><span class="task-number">#{{item.task_id}}</span> {{item.task_title}}</span>

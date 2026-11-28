@@ -26,7 +26,7 @@ CREATE TABLE activity_events (
     project_id INTEGER NOT NULL REFERENCES projects(id),
     task_id INTEGER NOT NULL REFERENCES tasks(id),
     actor_user_id INTEGER NOT NULL REFERENCES users(id),
-    kind TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK(kind IN ('task_created','comment_added','status_changed','task_updated')),
     summary TEXT NOT NULL,
     created_at TEXT NOT NULL
 );

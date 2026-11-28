@@ -70,10 +70,10 @@ final class Briefing
         foreach ($pinnedRows as $row) {
             $row['project_archived'] = (bool) $row['project_archived'];
             if ($row['status'] === 'blocked') {
-                $pinned[] = $this->snapshotItem($row, 'blocked', 'Задача заблокирована', $row['updated_at']);
+                $pinned[] = $this->snapshotItem($row, BriefingSnapshotKind::Blocked, 'Задача заблокирована', $row['updated_at']);
             }
             if ($row['due_at'] !== null && $row['due_at'] < $serverNow && $row['status'] !== 'done') {
-                $pinned[] = $this->snapshotItem($row, 'overdue', 'Просрочен срок', $row['due_at']);
+                $pinned[] = $this->snapshotItem($row, BriefingSnapshotKind::Overdue, 'Просрочен срок', $row['due_at']);
             }
         }
         usort($pinned, static fn(array $a, array $b): int => strcmp($b['occurred_at'], $a['occurred_at']));
@@ -84,11 +84,12 @@ final class Briefing
      * @param array<string, mixed> $row
      * @return array<string, mixed>
      */
-    private function snapshotItem(array $row, string $kind, string $summary, string $occurredAt): array
+    private function snapshotItem(array $row, BriefingSnapshotKind $kind, string $summary, string $occurredAt): array
     {
         return [
             'source' => 'snapshot',
-            'kind' => $kind,
+            'kind' => $kind->value,
+            'kind_label' => $kind->label(),
             'pinned' => true,
             'project_id' => (int) $row['project_id'],
             'project_name' => $row['project_name'],
@@ -132,10 +133,15 @@ final class Briefing
     /** @param array<string, mixed> $row @return array<string, mixed> */
     private function eventItem(array $row): array
     {
+        $kind = ActivityKind::tryFrom((string) $row['kind']);
+        if ($kind === null) {
+            throw new RuntimeException('Неизвестный kind события: ' . $row['kind']);
+        }
         return [
             'source' => 'event',
             'id' => (int) $row['id'],
-            'kind' => $row['kind'],
+            'kind' => $kind->value,
+            'kind_label' => $kind->label(),
             'pinned' => false,
             'project_id' => (int) $row['project_id'],
             'project_name' => $row['project_name'],

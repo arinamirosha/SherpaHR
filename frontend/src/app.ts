@@ -243,17 +243,6 @@ export class AppComponent {
   }
 
   statusLabel(status: string): string { return this.statuses.find(s => s.value === status)?.label ?? status; }
-  briefingKindLabel(kind: string): string {
-    const map: Record<string, string> = {
-      blocked: 'Заблокирована',
-      overdue: 'Просрочена',
-      task_created: 'Новая задача',
-      task_updated: 'Изменение',
-      status_changed: 'Статус',
-      comment_added: 'Комментарий',
-    };
-    return map[kind] ?? kind;
-  }
   briefingSummaryParts(summary: string, kind: string): { prefix: string; emphasis: string } {
     if (kind === 'status_changed') {
       const split = summary.lastIndexOf(' → ');
