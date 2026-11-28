@@ -23,7 +23,7 @@ final class Application
             }
             // Local demonstration only: this is a persona selector, not authentication.
             $header = $_SERVER['HTTP_X_DEMO_USER'] ?? '1';
-            if (!ctype_digit($header) || !$this->one('SELECT id FROM users WHERE id = ?', [(int) $header])) {
+            if (!ctype_digit($header) || !Database::one($this->db, 'SELECT id FROM users WHERE id = ?', [(int) $header])) {
                 throw new ApiError('Неизвестный демо-пользователь', 401);
             }
             $this->userId = (int) $header;
@@ -42,18 +42,22 @@ final class Application
     {
         if ($method === 'GET' && $path === '/api/context') {
             $this->respond([
-                'user' => $this->one('SELECT * FROM users WHERE id = ?', [$this->userId]),
-                'users' => $this->all('SELECT * FROM users ORDER BY id'),
+                'user' => Database::one($this->db, 'SELECT * FROM users WHERE id = ?', [$this->userId]),
+                'users' => Database::all($this->db, 'SELECT * FROM users ORDER BY id'),
                 'server_now' => gmdate('Y-m-d\TH:i:s\Z'),
                 'seeded_at' => $this->db->query("SELECT value FROM metadata WHERE key = 'seeded_at'")->fetchColumn(),
             ]);
             return;
         }
+        if ($method === 'GET' && $path === '/api/briefing') {
+            $this->respond((new Briefing($this->db, $this->userId))->build($_GET));
+            return;
+        }
         if ($method === 'GET' && $path === '/api/projects') {
-            $projects = $this->all('SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS task_count FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.archived,p.id', [$this->userId]);
+            $projects = Database::all($this->db, 'SELECT p.*, (SELECT COUNT(*) FROM tasks t WHERE t.project_id=p.id) AS task_count FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=? ORDER BY p.archived,p.id', [$this->userId]);
             foreach ($projects as &$project) {
                 $project['archived'] = (bool) $project['archived'];
-                $project['members'] = $this->all('SELECT u.* FROM users u JOIN project_members m ON m.user_id=u.id WHERE m.project_id=? ORDER BY u.id', [$project['id']]);
+                $project['members'] = Database::all($this->db, 'SELECT u.* FROM users u JOIN project_members m ON m.user_id=u.id WHERE m.project_id=? ORDER BY u.id', [$project['id']]);
             }
             $this->respond($projects);
             return;
@@ -61,7 +65,7 @@ final class Application
         if (preg_match('#^/api/projects/(\d+)/tasks$#', $path, $match)) {
             $project = $this->project((int) $match[1]);
             if ($method === 'GET') {
-                $this->respond($this->all('SELECT t.* FROM tasks t JOIN users u ON u.id=t.assignee_id WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
+                $this->respond(Database::all($this->db, 'SELECT t.* FROM tasks t WHERE t.project_id=? ORDER BY t.id', [$project['id']]));
                 return;
             }
             if ($method === 'POST') {
@@ -70,14 +74,16 @@ final class Application
                 $fields = $this->validateTask($data, $project['id'], false);
                 $stmt = $this->db->prepare('INSERT INTO tasks (project_id,title,description,status,assignee_id,due_at,updated_at) VALUES (?,?,?,?,?,?,?)');
                 $stmt->execute([$project['id'], $fields['title'], $fields['description'], $fields['status'], $fields['assignee_id'], $fields['due_at'], gmdate('Y-m-d\TH:i:s\Z')]);
-                $this->respond($this->task((int) $this->db->lastInsertId()), 201);
+                $taskId = (int) $this->db->lastInsertId();
+                $this->recordActivity($project['id'], $taskId, ActivityKind::TaskCreated, $fields['title']);
+                $this->respond($this->task($taskId), 201);
                 return;
             }
         }
         if (preg_match('#^/api/tasks/(\d+)$#', $path, $match)) {
             $task = $this->task((int) $match[1]);
             if ($method === 'GET') {
-                $task['comments'] = $this->all('SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE task_id=? ORDER BY c.id', [$task['id']]);
+                $task['comments'] = Database::all($this->db, 'SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE task_id=? ORDER BY c.id', [$task['id']]);
                 $this->respond($task);
                 return;
             }
@@ -89,10 +95,34 @@ final class Application
                     throw new ApiError('Нужна целочисленная версия задачи', 422);
                 }
                 $updated = array_merge($task, $fields);
+                $statusChanged = array_key_exists('status', $data) && $fields['status'] !== $task['status'];
+                $changedLabels = [];
+                foreach (['title' => 'название', 'description' => 'описание', 'assignee_id' => 'исполнитель', 'due_at' => 'срок'] as $key => $label) {
+                    if (!array_key_exists($key, $data)) {
+                        continue;
+                    }
+                    $next = array_key_exists($key, $fields) ? $fields[$key] : $task[$key];
+                    if ($task[$key] == $next) {
+                        continue;
+                    }
+                    $changedLabels[] = $label;
+                }
                 $stmt = $this->db->prepare('UPDATE tasks SET title=?,description=?,status=?,assignee_id=?,due_at=?,updated_at=?,version=version+1 WHERE id=? AND version=?');
                 $stmt->execute([$updated['title'], $updated['description'], $updated['status'], $updated['assignee_id'], $updated['due_at'], gmdate('Y-m-d\TH:i:s\Z'), $task['id'], $data['version']]);
                 if ($stmt->rowCount() !== 1) {
                     throw new ApiError('Задача изменилась. Откройте её заново перед сохранением.', 409);
+                }
+                $projectId = (int) $task['project_id'];
+                if ($statusChanged) {
+                    $this->recordActivity(
+                        $projectId,
+                        (int) $task['id'],
+                        ActivityKind::StatusChanged,
+                        $this->statusLabel($task['status']) . ' → ' . $this->statusLabel($fields['status']),
+                    );
+                }
+                if ($changedLabels) {
+                    $this->recordActivity($projectId, (int) $task['id'], ActivityKind::TaskUpdated, implode(', ', $changedLabels));
                 }
                 $this->respond($this->task($task['id']));
                 return;
@@ -102,8 +132,16 @@ final class Application
             $task = $this->task((int) $match[1]);
             $this->writable($this->project($task['project_id']));
             $data = $this->input();
-            $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
-            throw new ApiError('Добавление комментариев пока не реализовано', 501);
+            $body = $this->text($data['body'] ?? null, 'Комментарий', 5000, true);
+            $createdAt = gmdate('Y-m-d\TH:i:s\Z');
+            $stmt = $this->db->prepare('INSERT INTO comments (task_id, user_id, body, created_at) VALUES (?, ?, ?, ?)');
+            $stmt->execute([$task['id'], $this->userId, $body, $createdAt]);
+            $commentId = (int) $this->db->lastInsertId();
+            $preview = strlen($body) > 80 ? substr($body, 0, 77) . '...' : $body;
+            $this->recordActivity((int) $task['project_id'], (int) $task['id'], ActivityKind::CommentAdded, $preview);
+            $comment = Database::one($this->db, 'SELECT c.*, u.name AS author FROM comments c JOIN users u ON u.id=c.user_id WHERE c.id=?', [$commentId]);
+            $this->respond($comment, 201);
+            return;
         }
         throw new ApiError('Маршрут не найден', 404);
     }
@@ -130,7 +168,7 @@ final class Application
         }
         if (!$partial || array_key_exists('assignee_id', $data)) {
             $id = $data['assignee_id'] ?? null;
-            if ($id !== null && (!is_int($id) || !$this->one('SELECT 1 FROM project_members WHERE project_id=? AND user_id=?', [$projectId, $id]))) {
+            if ($id !== null && (!is_int($id) || !Database::one($this->db, 'SELECT 1 FROM project_members WHERE project_id=? AND user_id=?', [$projectId, $id]))) {
                 throw new ApiError('Исполнитель должен быть участником проекта', 422);
             }
             $out['assignee_id'] = $id;
@@ -181,7 +219,7 @@ final class Application
 
     private function project(int $id): array
     {
-        $project = $this->one('SELECT p.* FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=?', [$id, $this->userId]);
+        $project = Database::one($this->db, 'SELECT p.* FROM projects p JOIN project_members m ON m.project_id=p.id WHERE p.id=? AND m.user_id=?', [$id, $this->userId]);
         if (!$project) {
             throw new ApiError('Проект не найден', 404);
         }
@@ -190,7 +228,7 @@ final class Application
 
     private function task(int $id): array
     {
-        $task = $this->one('SELECT t.* FROM tasks t JOIN project_members m ON m.project_id=t.project_id WHERE t.id=? AND m.user_id=?', [$id, $this->userId]);
+        $task = Database::one($this->db, 'SELECT t.* FROM tasks t JOIN project_members m ON m.project_id=t.project_id WHERE t.id=? AND m.user_id=?', [$id, $this->userId]);
         if (!$task) {
             throw new ApiError('Задача не найдена', 404);
         }
@@ -204,23 +242,27 @@ final class Application
         }
     }
 
-    private function one(string $sql, array $params = []): array|false
-    {
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetch();
-    }
-
-    private function all(string $sql, array $params = []): array
-    {
-        $stmt = $this->db->prepare($sql);
-        $stmt->execute($params);
-        return $stmt->fetchAll();
-    }
-
     private function respond(mixed $data, int $status = 200): void
     {
         http_response_code($status);
         echo json_encode(['data' => $data], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
     }
+
+    private function recordActivity(int $projectId, int $taskId, ActivityKind $kind, string $summary): void
+    {
+        $stmt = $this->db->prepare('INSERT INTO activity_events (project_id, task_id, actor_user_id, kind, summary, created_at) VALUES (?, ?, ?, ?, ?, ?)');
+        $stmt->execute([$projectId, $taskId, $this->userId, $kind->value, $summary, gmdate('Y-m-d\TH:i:s\Z')]);
+    }
+
+    private function statusLabel(string $status): string
+    {
+        return match ($status) {
+            'open' => 'Открыта',
+            'in_progress' => 'В работе',
+            'blocked' => 'Заблокирована',
+            'done' => 'Готова',
+            default => $status,
+        };
+    }
+
 }

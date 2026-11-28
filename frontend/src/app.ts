@@ -2,7 +2,7 @@ import { Component, inject, signal } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Api } from './api';
-import { Comment, Context, Project, Task, TaskDetail, TaskStatus } from './models';
+import { Briefing, BriefingItem, Comment, Context, Project, Task, TaskDetail, TaskStatus } from './models';
 
 @Component({
   selector: 'app-root',
@@ -25,6 +25,13 @@ export class AppComponent {
   search = '';
   comment = '';
   creating = signal(false);
+  screen = signal<'project' | 'briefing'>('briefing');
+  briefing = signal<Briefing | null>(null);
+  briefingLoading = signal(false);
+  briefingPeriod: '24h' | '3d' | '7d' = '7d';
+  briefingPage = 1;
+  hideArchived = true;
+  hideOwn = true;
   draft = this.emptyDraft();
   private generation = 0;
   private detailGeneration = 0;
@@ -47,8 +54,12 @@ export class AppComponent {
       if (generation !== this.generation) return;
       this.context.set(context);
       this.projects.set(projects);
-      const project = projects.find(p => p.id === this.project()?.id) ?? projects[0];
-      if (project) await this.selectProject(project);
+      if (this.screen() === 'briefing') {
+        await this.selectBriefing();
+      } else {
+        const project = projects.find(p => p.id === this.project()?.id) ?? projects[0];
+        if (project) await this.selectProject(project);
+      }
     } catch (error) {
       if (generation === this.generation) this.fail(error);
     } finally {
@@ -62,11 +73,71 @@ export class AppComponent {
     this.projects.set([]);
     this.tasks.set([]);
     this.context.set(null);
+    this.briefing.set(null);
+    this.screen.set('briefing');
     this.notice.set('');
     void this.load();
   }
 
+  async selectBriefing(): Promise<void> {
+    this.screen.set('briefing');
+    this.briefingPage = 1;
+    this.error.set('');
+    this.notice.set('');
+    this.closeDetail();
+    await this.loadBriefing();
+  }
+
+  async loadBriefing(): Promise<void> {
+    this.briefingLoading.set(true);
+    this.error.set('');
+    try {
+      const data = await this.api.request<Briefing>('/briefing', 'GET', undefined, {
+        period: this.briefingPeriod,
+        page: this.briefingPage,
+        limit: 20,
+        hide_archived: this.hideArchived,
+        hide_own: this.hideOwn,
+      });
+      this.briefing.set(data);
+    } catch (error) {
+      this.fail(error);
+    } finally {
+      this.briefingLoading.set(false);
+    }
+  }
+
+  async applyBriefingFilters(): Promise<void> {
+    this.briefingPage = 1;
+    await this.loadBriefing();
+  }
+
+  async briefingNextPage(): Promise<void> {
+    const current = this.briefing();
+    if (!current?.has_more || this.briefingLoading()) return;
+    this.briefingPage += 1;
+    await this.loadBriefing();
+  }
+
+  async briefingPrevPage(): Promise<void> {
+    if (this.briefingPage <= 1 || this.briefingLoading()) return;
+    this.briefingPage -= 1;
+    await this.loadBriefing();
+  }
+
+  async openFromBriefing(item: BriefingItem): Promise<void> {
+    const project = this.projects().find(p => p.id === item.project_id);
+    if (!project) {
+      this.error.set('Проект недоступен');
+      return;
+    }
+    this.screen.set('project');
+    await this.selectProject(project);
+    await this.openTask({ id: item.task_id } as Task);
+  }
+
   async selectProject(project: Project): Promise<void> {
+    this.screen.set('project');
     const generation = ++this.generation;
     this.loading.set(true);
     this.error.set('');
@@ -174,7 +245,33 @@ export class AppComponent {
   }
 
   statusLabel(status: string): string { return this.statuses.find(s => s.value === status)?.label ?? status; }
+  briefingSummaryParts(summary: string, kind: string): { prefix: string; emphasis: string } {
+    const prefixes: Record<string, string> = {
+      task_created: 'Создана задача: ',
+      status_changed: 'Статус: ',
+      task_updated: 'Изменено: ',
+      comment_added: 'Комментарий: ',
+      blocked: 'Задача ',
+      overdue: 'Просрочен ',
+    };
+    const prefix = prefixes[kind] ?? '';
+    const emphasis = summary;
+    return { prefix, emphasis };
+  }
+  memberCount(count: number): string {
+    return this.countLabel(count, 'участник', 'участника', 'участников');
+  }
+  taskCount(count: number): string {
+    return this.countLabel(count, 'задача', 'задачи', 'задач');
+  }
   userName(id: number | null): string { return this.context()?.users.find(u => u.id === id)?.name ?? 'Не назначен'; }
+  private countLabel(count: number, one: string, few: string, many: string): string {
+    const mod10 = count % 10;
+    const mod100 = count % 100;
+    if (mod10 === 1 && mod100 !== 11) return `${count} ${one}`;
+    if (mod10 >= 2 && mod10 <= 4 && (mod100 < 10 || mod100 >= 20)) return `${count} ${few}`;
+    return `${count} ${many}`;
+  }
   private fail(error: unknown): void { this.error.set(error instanceof Error ? error.message : 'Не удалось выполнить запрос'); }
   private emptyDraft(): { title: string; description: string; status: TaskStatus; assignee_id: number | null; due_at: string } {
     return { title: '', description: '', status: 'open', assignee_id: null, due_at: '' };
